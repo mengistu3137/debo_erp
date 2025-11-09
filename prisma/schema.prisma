@@ -1,0 +1,311 @@
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  PERMISSION
+  LEAVE
+  ABSENT
+}
+enum APPROVALSTATUS {
+  PENDING
+  REJECTED
+  APPROVED
+  ACCEPTED
+}
+enum GENDER {
+  MALE
+  FEMALE
+}
+enum EmergencyRelation {
+  BROTHER
+  MOTHER
+  FATHER
+  SISTER
+  UNCLE
+  FRIEND
+  WIFE
+  HUSBAND
+}
+enum AttendanceType{
+  morningCheckIn
+  morningCheckOut
+  afternoonCheckIn
+  afternoonCheckOut
+}
+model User {
+  id               String          @id @default(cuid())
+  email            String          @unique
+  username         String?         @unique
+  password         String 
+  name             String
+  middle_name      String
+  officeId         String?
+  office           Office?         @relation(fields: [officeId], references: [id])
+  appointments     Appointment[]
+  attendance       Attendance[]
+  employee         Employee? 
+  officeLeadership OfficeLeader[] 
+  authoredLetters  Letter[]        
+  approvedLetters  Letter[]        @relation("ApprovedLetters") 
+  directedLetters  DirectedLetter[] 
+  roles            UserRole[]
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  @@index([officeId]) 
+  @@map("users")
+}
+
+model Role {
+  id            String             @id @default(cuid())
+  name          String             @unique
+  description   String?
+  archived      Boolean            @default(false)
+  permissions   RolePermission[]
+  users         UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id            String             @id @default(cuid())
+  name          String             @unique
+  description   String?
+  roles         RolePermission[]
+  @@map("permissions")
+}
+model RolePermission {
+  id             String      @id @default(cuid())
+  roleId         String
+  permissionId   String
+  permission     Permission  @relation(fields: [permissionId], references: [id])
+  role           Role        @relation(fields: [roleId], references: [id])
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  id    String @id @default(cuid())
+  userId String
+  roleId String
+  role  Role   @relation(fields: [roleId], references: [id])
+  user  User   @relation(fields: [userId], references: [id])
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model Office {
+  id                String           @id @default(cuid())
+  name              String
+  location          String?
+  
+  // Office Hierarchy (Self-Join)
+  parentId          String?
+  parent            Office?          @relation("OfficeHierarchy", fields: [parentId], references: [id])
+  children          Office[]         @relation("OfficeHierarchy")
+  
+  // Relationships
+  users             User[]
+  employees         Employee[]
+  appointments      Appointment[]
+  authoredLetters   Letter[] 
+  directedLetters   DirectedLetter[] @relation("DirectedToOffice") 
+  leaders           OfficeLeader[]
+
+  @@index([parentId])
+  @@map("offices")
+}
+
+model OfficeLeader {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  officeId  String
+  office    Office   @relation(fields: [officeId], references: [id])
+
+  @@unique([userId, officeId]) 
+  @@index([officeId])
+  @@map("office_leaders")
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Appointment {
+  id          String   @id @default(cuid())
+  date        DateTime
+  subject     String
+  description String?
+  userId      String
+  status      String 
+  officeId    String?
+  office      Office?  @relation(fields: [officeId], references: [id])
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@index([officeId])
+  @@index([userId])
+  @@map("appointments")
+}
+
+model Letter {
+  id           String           @id @default(cuid())
+  subject      String
+  body         String
+  status       String 
+  
+  // Author
+  userId       String
+  user         User             @relation(fields: [userId], references: [id])
+  
+  // Originating Office
+  officeId     String?
+  office       Office?          @relation(fields: [officeId], references: [id])
+  
+  // Approver
+  approvedBy   String?
+  approved     User?            @relation("ApprovedLetters", fields: [approvedBy], references: [id])
+  
+  // Directed Letters (1:M)
+  directed     DirectedLetter[]
+
+  issuedAt     DateTime         @default(now())
+  
+  @@index([approvedBy])
+  @@index([officeId])
+  @@index([userId])
+  @@map("letters")
+}
+
+model DirectedLetter {
+  id           String   @id @default(cuid())
+  letterId     String
+  letter       Letter   @relation(fields:[letterId], references:[id])
+
+  // Office to which the letter is directed
+  toOfficeId   String
+  toOffice     Office   @relation("DirectedToOffice", fields:[toOfficeId], references:[id])
+  
+  reason       String   @db.Text
+  
+  // Director (The user who directed the letter)
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  @@index([letterId])
+  @@index([toOfficeId])
+  @@index([userId])
+  @@map("directed_letters")
+}
+
+model Employee {
+  id                String             @id @default(cuid())
+  userId            String?            @unique
+  user              User?              @relation(fields: [userId], references: [id]) 
+  
+  // Personal Info
+  name              String 
+  middle_name       String
+  last_name         String?
+  gender            GENDER?
+  phone             String?
+  birthDate         DateTime 
+  placeOfBirth      String
+  maritusStatus     String 
+  photoURL          String?
+  
+  // Emergency Contact
+  emergencyPerson   String?
+  emergencyContact  String
+  emergencyRelation EmergencyRelation
+  
+  // Employment Info
+  officeId          String?
+  office            Office?            @relation(fields: [officeId], references: [id])
+  hireDate          DateTime
+  deviceId          String? 
+  
+  // Relationships
+  attendance        Attendance[]
+  positions         EmployeePosition[] 
+
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  @@index([officeId])
+  @@map("employees")
+}
+
+model EmployeePosition {
+  id          String         @id @default(cuid())
+  
+  employeeId  String
+  employee    Employee       @relation(fields:[employeeId], references:[id])
+  
+  positionId  String
+  position    Position       @relation(fields:[positionId], references:[id])
+  
+  startDate   DateTime       @default(now())
+  endDate     DateTime?
+  status      APPROVALSTATUS @default(PENDING)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@index([employeeId])
+  @@index([positionId])
+  @@map("employee_positions")
+}
+
+model Position {
+  id            String             @id @default(cuid())
+  name          String
+  description   String?
+  employees     EmployeePosition[]
+
+  @@map("positions")
+}
+
+model Attendance{
+  id              String           @id @default(cuid())
+  userId          String? 
+  user            User?            @relation(fields: [userId], references: [id])
+  employeeId      String? 
+  employee        Employee?        @relation(fields: [employeeId], references: [id])
+  date            DateTime        @db.Date
+  status          AttendanceStatus @default(ABSENT) 
+  details       AttendanceDetail[]
+  @@index([userId])
+  @@index([employeeId])
+  @@map("attendances")
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+}
+model AttendanceDetail {
+  id              String           @id @default(cuid())
+  timestamp       DateTime
+  gps_latitude    Float?
+  gps_longitude   Float?
+  deviceId        String? 
+  attendanceId    String
+  type            AttendanceType 
+  attendance      Attendance @relation(fields:[attendanceId],references:[id])
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  @@map("attendance_details")
+}
